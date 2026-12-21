@@ -112,6 +112,21 @@ uv python pin 3.13
 
 > uv 会**自动发现系统里已有的 Python**（你的 3.13.2 就能直接被 uv 使用），所以内网装不了新版本也不影响本手册学习——项目里用 `uv python pin 3.13` 或 `uv init --python 3.13` 指定即可。想体验 3.15 新特性，回家在 Mac 上 `uv python install 3.15`。
 
+**让 `python` 命令全局可用（macOS/Linux 常见坑）**：uv 装的 Python 默认**不进 PATH**（有意设计，不干扰系统自带 Python），所以装完直接敲 `python --version` 会报 `command not found`。解决办法：
+
+```bash
+# 让 uv 在 ~/.local/bin 生成 python / python3 命令（已装过 3.15 也会补上命令）
+uv python install 3.15 --default
+
+# brew 装的 uv 通常没把 ~/.local/bin 加进 PATH，补一行到 zsh 配置
+echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+
+python --version   # Python 3.15.3
+```
+
+不想改全局的话，在项目里用 `uv run python xxx.py` 也完全可以（自动用项目钉住的版本），这也是日常更推荐的方式。
+
 **方式 B：官方安装包（Windows 备选）**
 
 Python 3.15 起，Windows 官方推荐用 **Python Install Manager（安装管理器）** 管理多版本：
@@ -148,6 +163,7 @@ python -c "import sys; print(sys.executable)"
 |---|---|
 | `python` 命令打开 Microsoft Store | Windows 的"应用执行别名"占位符在捣乱。设置 → 应用 → 高级应用设置 → 应用执行别名，关闭 `python.exe`/`python3.exe` 两项；或改用 `py` 命令 |
 | `'python' 不是内部或外部命令` | 安装时没勾 PATH。重新运行安装器选 Modify 勾上，或改用 `py` |
+| macOS `zsh: command not found: python` | uv 装的 Python 默认不进 PATH。按上文"让 `python` 命令全局可用"操作，或项目里用 `uv run python` |
 | 公司内网装包超时 | 见 1.5/1.7 节镜像配置；纯标准库示例（本手册绝大部分）不需要联网装包 |
 
 ### 1.3 第一个程序与运行方式
