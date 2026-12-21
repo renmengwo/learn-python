@@ -1,0 +1,17 @@
+# 文件：taskman/pyproject.toml
+[build-system]                          # 构建系统
+requires = ["hatchling"]                # 用 hatchling 后端
+build-backend = "hatchling.build"       # 后端入口
+
+[project]                               # 项目元数据
+name = "taskman"                        # 包名
+version = "1.0.0"                       # 版本（与 __init__.py 保持一致）
+description = "待办事项命令行工具（Python 学习实战项目）"  # 描述
+requires-python = ">=3.13"              # 最低 Python 版本
+dependencies = []                       # 运行时零第三方依赖！
+
+[project.scripts]                       # 命令行入口（4.9 节）
+taskman = "taskman.cli:main"            # 安装后获得 taskman 命令
+
+[tool.hatch.build.targets.wheel]        # hatchling 的 src 布局配置
+packages = ["src/taskman"]              # 指明包在 src 下
