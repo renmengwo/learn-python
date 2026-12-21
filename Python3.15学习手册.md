@@ -4,7 +4,7 @@
 > **编写日期**：2026-12-21（修订：工具链改为 uv 主线）
 > **读者假设**：你有编程基础（熟悉 JavaScript/TypeScript/Node.js），零 Python 基础。手册中会大量使用 Node 生态做对照。
 > **代码约定**：所有示例代码逐行注释；标注「可直接运行」的示例均为完整脚本，保存为 `.py` 文件后 `python 文件名.py` 即可运行。
-> **验证说明**：本手册编写机安装的是 Python 3.13.2。全部 24 个独立示例脚本、实战项目 taskman 的 7 个测试用例及完整 CLI 命令序列均已在本机实际运行验证通过，且语法向前兼容 3.15。uv 命令使用 uv 0.14.0（2026-12-17 发布）实测：`init` / `add --frozen` / `lock`（真实解析 requests 及全部间接依赖）/ `tree` / `run` / `build`（产出 wheel+sdist）/ `pip install --dry-run` 全部通过；`uv add`/`uv sync` 的**实际装包环节**因本机安全策略拦截 uv 的内部文件替换操作未能实测，`uv python install` 因内网屏蔽 GitHub 未能实测——这两类命令按 uv 官方文档编写并已标注。仅第 3.9 节「Python 3.15 专属新特性」中的代码需要 3.15+ 解释器（内容对照官方 What's New 文档编写，本机无法运行验证，已明确标注）。实战项目已组装为随附的 `taskman/` 目录，开箱即跑。
+> **验证说明**：本手册编写机安装的是 Python 3.13.2。全部 24 个独立示例脚本、实战项目 taskman 的 7 个测试用例及完整 CLI 命令序列均已在本机实际运行验证通过，且语法向前兼容 3.15。uv 命令使用 uv 0.14.0（2026-12-17 发布）实测：`init` / `add --frozen` / `lock`（真实解析 requests 及全部间接依赖）/ `tree` / `run` / `build`（产出 wheel+sdist）/ `pip install --dry-run` 全部通过；`uv add`/`uv sync` 的**实际装包环节**因本机安全策略拦截 uv 的内部文件替换操作未能实测；`uv python install 3.15` 实测下载与解压成功，仅安装收尾的目录替换被同一安全策略拦截（用户自己的终端不受此限制，可直接运行）——相关命令按 uv 官方文档编写并已标注。仅第 3.9 节「Python 3.15 专属新特性」中的代码需要 3.15+ 解释器（内容对照官方 What's New 文档编写，本机无法运行验证，已明确标注）。实战项目已组装为随附的 `taskman/` 目录，开箱即跑。
 
 ---
 
@@ -100,7 +100,7 @@ uv self update
 
 ```powershell
 # 安装指定版本的 Python（uv 下载独立构建版，不污染系统；≈ nvm install 22）
-# 注意：下载源在 GitHub，公司内网不通；回家 Mac 上可正常用
+# 下载源在 GitHub，内网可能受限（编写机实测下载成功）；失败就用系统已有版本，见下方说明
 uv python install 3.15
 
 # 列出已安装/可用的版本（≈ nvm ls）
@@ -261,7 +261,7 @@ $env:UV_DEFAULT_INDEX = "https://pypi.tuna.tsinghua.edu.cn/simple"
 - `.venv/` 由 uv 自动创建和管理，**加入 `.gitignore`，不提交**（和 node_modules 一样）；`pyproject.toml` 和 `uv.lock` **要提交**。
 - 永远用 `uv run xxx` 代替「激活环境再跑」——uv 每次运行前自动校验环境，不会忘激活、不会装错地方。
 - 删除环境重来：删掉 `.venv` 目录后 `uv sync` 即可完整重建，无副作用。
-- `uv add`/`uv sync` 的实际装包环节在本机被安全策略拦截未能实测（命令语义按官方文档编写）；`uv python install` 的下载源在 GitHub，内网不可用。回家 Mac 上两者均可正常使用。
+- `uv add`/`uv sync` 的实际装包环节在本机被安全策略拦截未能实测（命令语义按官方文档编写）；`uv python install` 实测下载成功、收尾被同一策略拦截。你自己的终端不受此限制，两类命令均可直接运行。
 
 ### 1.6 VS Code 配置
 
@@ -1527,7 +1527,7 @@ uv run python -m mypkg      # 在项目环境运行（自动先 sync，≈ pnpm 
 uv run pytest               # 跑项目内安装的 pytest
 uv lock --upgrade           # 升级锁文件中的依赖版本
 uv tree                     # 依赖树：排查间接依赖来源（≈ pnpm why）
-uv python install 3.15      # 连 Python 解释器本身都能管（≈ nvm install；下载走 GitHub，内网不可用）
+uv python install 3.15      # 连 Python 解释器本身都能管（≈ nvm install；下载走 GitHub，受限时用系统 Python）
 ```
 
 **降级路线：pip + venv**（标准库自带，内网装不了 uv 时兜底；原理见 1.7 节）：
