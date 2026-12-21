@@ -1,16 +1,16 @@
 # Python 3.15 学习手册：从环境配置到实战项目
 
 > **目标版本**：Python 3.15.3（2026-12-08 发布，当前最新稳定版，已在 python.org 官网核实）
-> **编写日期**：2026-12-21
+> **编写日期**：2026-12-21（修订：工具链改为 uv 主线）
 > **读者假设**：你有编程基础（熟悉 JavaScript/TypeScript/Node.js），零 Python 基础。手册中会大量使用 Node 生态做对照。
 > **代码约定**：所有示例代码逐行注释；标注「可直接运行」的示例均为完整脚本，保存为 `.py` 文件后 `python 文件名.py` 即可运行。
-> **验证说明**：本手册编写机安装的是 Python 3.13.2。全部 24 个独立示例脚本、实战项目 taskman 的 7 个测试用例及完整 CLI 命令序列均已在本机实际运行验证通过，且语法向前兼容 3.15。仅第 3.9 节「Python 3.15 专属新特性」中的代码需要 3.15+ 解释器（内容对照官方 What's New 文档编写，本机无法运行验证，已明确标注）。实战项目已组装为随附的 `taskman/` 目录，开箱即跑。
+> **验证说明**：本手册编写机安装的是 Python 3.13.2。全部 24 个独立示例脚本、实战项目 taskman 的 7 个测试用例及完整 CLI 命令序列均已在本机实际运行验证通过，且语法向前兼容 3.15。uv 命令使用 uv 0.14.0（2026-12-17 发布）实测：`init` / `add --frozen` / `lock`（真实解析 requests 及全部间接依赖）/ `tree` / `run` / `build`（产出 wheel+sdist）/ `pip install --dry-run` 全部通过；`uv add`/`uv sync` 的**实际装包环节**因本机安全策略拦截 uv 的内部文件替换操作未能实测，`uv python install` 因内网屏蔽 GitHub 未能实测——这两类命令按 uv 官方文档编写并已标注。仅第 3.9 节「Python 3.15 专属新特性」中的代码需要 3.15+ 解释器（内容对照官方 What's New 文档编写，本机无法运行验证，已明确标注）。实战项目已组装为随附的 `taskman/` 目录，开箱即跑。
 
 ---
 
 ## 目录
 
-- 第 1 章 环境配置：安装、虚拟环境、包管理、编辑器
+- 第 1 章 环境配置：uv 安装、Python 版本管理、项目工作流、编辑器、底层原理与内网降级
 - 第 2 章 基础语法：类型、字符串、控制流、容器、函数、模块、异常、文件
 - 第 3 章 进阶特性：面向对象、类型提示、生成器、装饰器、并发、3.15 新特性
 - 第 4 章 工程化：项目结构、依赖管理、代码质量、测试、日志、打包发布
@@ -29,8 +29,9 @@
 | 标准库参考 Library Reference | https://docs.python.org/3/library/ | 每个内置模块的 API 细节，查得最多 | Node.js API 文档 |
 | 语言参考 Language Reference | https://docs.python.org/3/reference/ | 语法本身的精确定义（缩进、求值规则等） | ECMAScript 规范 |
 | 3.15 新特性 What's New | https://docs.python.org/3/whatsnew/3.15.html | 本手册版本依据 | Node 各版本 Changelog |
-| Windows 安装指南 | https://docs.python.org/3/using/windows.html | 第 1 章依据 | — |
-| venv 虚拟环境 | https://docs.python.org/3/library/venv.html | 1.4 节依据 | — |
+| uv 官方文档 | https://docs.astral.sh/uv/ | 第 1、4 章工具链主线依据 | pnpm 文档 |
+| Windows 安装指南 | https://docs.python.org/3/using/windows.html | 第 1 章备选安装方式依据 | — |
+| venv 虚拟环境 | https://docs.python.org/3/library/venv.html | 1.7 节底层原理依据 | — |
 | 打包用户指南 | https://packaging.python.org/ | 第 4 章依据（PyPA 官方维护） | npm 文档 |
 | PEP 索引 | https://peps.python.org/ | 每个语言特性的设计提案（如 PEP 810 懒导入） | TC39 提案仓库 |
 | 中文翻译（可能滞后） | https://docs.python.org/zh-cn/3/ | 英文吃力时对照看 | — |
@@ -42,20 +43,78 @@
 1. **缩进即语法**。Python 没有 `{}` 和 `;`，用 4 空格缩进划分代码块，缩进错了直接报 `IndentationError`。
 2. **同步为主**。Python 默认同步执行，没有 Node 那种「一切皆回调/事件循环」的包袱；异步（asyncio）是可选的，第 3.8 节讲。
 3. **标准库巨大**。文件、JSON、CSV、HTTP、SQLite、压缩、日期……全部内置，不像 Node 很多能力要装第三方包。
-4. **一个解释器全局共享，靠虚拟环境隔离项目**。Node 的 `node_modules` 天然按项目隔离；Python 默认把包装到全局，所以**每个项目必须建虚拟环境**（1.4 节），这是新手第一大坑。
+4. **一个解释器全局共享，靠虚拟环境隔离项目**。Node 的 `node_modules` 天然按项目隔离；Python 默认把包装到全局，所以**每个项目必须有虚拟环境**——本手册用 uv 自动管理这件事（1.5 节），原理见 1.7 节。这是新手第一大坑。
 5. **命名风格**：变量/函数用 `snake_case`（不是 camelCase），类用 `PascalCase`，常量用 `UPPER_SNAKE`。官方风格指南 PEP 8：https://peps.python.org/pep-0008/
 
 ---
 
 ## 第 1 章 环境配置
 
-> 官方依据：https://docs.python.org/3/using/windows.html （Windows）、https://docs.python.org/3/tutorial/interpreter.html （解释器）
+> 官方依据：https://docs.astral.sh/uv/ （uv 工具链主线）、https://docs.python.org/3/using/windows.html （Windows 备选安装）、https://docs.python.org/3/tutorial/interpreter.html （解释器）
+> 本章主线：**先装 uv，再用 uv 管 Python 版本和项目依赖**——就像 Node 世界先装 pnpm/nvm，而不是裸用 npm。venv + pip 是 uv 自动化掉的底层机制，放在 1.7 节讲原理兼作内网降级方案。
 
-### 1.1 安装 Python（Windows）
+### 1.1 安装 uv（第一个要装的工具）
 
-Python 3.15 起，Windows 官方推荐用 **Python Install Manager（安装管理器）** 管理多版本，类似 Node 的 nvm。
+`uv` 是 Rust 写的新一代 Python 包/项目管理器（Astral 出品，和 Ruff 同门），一个工具取代 pip + venv + pyenv + pip-tools + pipx 的组合，速度快 10~100 倍。**对照关系：uv ≈ pnpm + nvm + npx 的合体**。它是独立二进制，本身不依赖 Python。
 
-**方式 A：安装管理器（推荐，可多版本共存）**
+**Windows 安装（三选一）**：
+
+```powershell
+# 方式 A：winget（Windows 自带包管理器，外网环境推荐）
+winget install --id=astral-sh.uv -e
+
+# 方式 B：官方安装脚本（外网环境；下载走 GitHub，公司内网会被墙）
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+
+# 方式 C：pip 安装（内网推荐！uv 在 PyPI 上发布了 wheel，走国内镜像即可，本机实测可行）
+# 前提：机器上已有任意 Python（你的机器有 3.13.2）
+python -m pip install uv -i https://pypi.tuna.tsinghua.edu.cn/simple
+```
+
+**Mac 安装（回家用）**：
+
+```bash
+# 方式 A：Homebrew（推荐）
+brew install uv
+
+# 方式 B：官方安装脚本
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+**验证与升级**：
+
+```powershell
+# 查看版本（本手册编写时最新为 0.14.0，2026-12-17 发布）
+uv --version
+
+# 升级：官方脚本/winget 装的用 self update；pip 装的用 pip 升级
+uv self update
+# 或：python -m pip install -U uv -i https://pypi.tuna.tsinghua.edu.cn/simple
+```
+
+> **本机现状提示**：你机器上原来有 uv 0.1.26（2024 年早期版本，没有 `init/add/sync` 等新命令）。本次修订已用方式 C 装了 0.14.0 并实测。注意 `uv self update` 只对官方安装脚本装的版本有效，pip 渠道装的要用 pip 升级。
+
+### 1.2 安装 Python：uv 管理（推荐）或官方安装包
+
+**方式 A：uv 管理多版本（推荐，≈ nvm）**
+
+```powershell
+# 安装指定版本的 Python（uv 下载独立构建版，不污染系统；≈ nvm install 22）
+# 注意：下载源在 GitHub，公司内网不通；回家 Mac 上可正常用
+uv python install 3.15
+
+# 列出已安装/可用的版本（≈ nvm ls）
+uv python list --only-installed
+
+# 给当前项目钉住版本：写入 .python-version 文件（≈ .nvmrc）
+uv python pin 3.13
+```
+
+> uv 会**自动发现系统里已有的 Python**（你的 3.13.2 就能直接被 uv 使用），所以内网装不了新版本也不影响本手册学习——项目里用 `uv python pin 3.13` 或 `uv init --python 3.13` 指定即可。想体验 3.15 新特性，回家在 Mac 上 `uv python install 3.15`。
+
+**方式 B：官方安装包（Windows 备选）**
+
+Python 3.15 起，Windows 官方推荐用 **Python Install Manager（安装管理器）** 管理多版本：
 
 1. 打开 https://www.python.org/downloads/ ，下载 "Python install manager"（也可从 Microsoft Store 搜 "Python Install Manager"）。
 2. 安装后在 PowerShell 中执行：
@@ -69,16 +128,9 @@ py list
 
 # 用指定版本运行脚本（对照 nvm use 的效果，但按次指定，不改全局）
 py -3.15 hello.py
-
-# 设置默认版本（写入配置，之后 py 不带参数就用它）
-py install --configure 3.15
 ```
 
-**方式 B：传统独立安装包（单版本，简单直接）**
-
-1. 在 https://www.python.org/downloads/ 下载 "standalone installer for Python 3.15.3"（64-bit）。
-2. 运行安装器，**务必勾选 "Add python.exe to PATH"**（否则命令行找不到 python）。
-3. 选 "Install Now" 即可。
+或者下载 "standalone installer for Python 3.15.3"（64-bit）传统安装包，运行安装器时**务必勾选 "Add python.exe to PATH"**，选 "Install Now"。
 
 **验证安装**（新开一个终端窗口再执行，让 PATH 生效）：
 
@@ -88,12 +140,7 @@ python --version
 
 # 查看解释器可执行文件的完整路径（排查"装哪了/用的哪个"）
 python -c "import sys; print(sys.executable)"
-
-# 查看 pip（包管理器，对照 npm）版本
-python -m pip --version
 ```
-
-> **本机现状提示**：你当前机器装的是 Python 3.13.2（路径 `C:\Users\liuh-aq\AppData\Local\Programs\Python\Python313\`）。本手册所有通用示例在 3.13 上即可运行；想体验 3.15 新特性（懒导入、frozendict 等），按上面方式 A 加装 3.15，两版本可共存，互不影响。
 
 **常见安装问题**：
 
@@ -101,9 +148,9 @@ python -m pip --version
 |---|---|
 | `python` 命令打开 Microsoft Store | Windows 的"应用执行别名"占位符在捣乱。设置 → 应用 → 高级应用设置 → 应用执行别名，关闭 `python.exe`/`python3.exe` 两项；或改用 `py` 命令 |
 | `'python' 不是内部或外部命令` | 安装时没勾 PATH。重新运行安装器选 Modify 勾上，或改用 `py` |
-| 公司内网 `pip install` 超时 | 见 1.5 节镜像配置；纯标准库示例（本手册绝大部分）不需要联网装包 |
+| 公司内网装包超时 | 见 1.5/1.7 节镜像配置；纯标准库示例（本手册绝大部分）不需要联网装包 |
 
-### 1.2 第一个程序与运行方式
+### 1.3 第一个程序与运行方式
 
 新建文件 `hello.py`（用任意编辑器，UTF-8 编码保存）：
 
@@ -136,9 +183,11 @@ python -c "print(6*7)" # 直接执行一段代码字符串（对照 node -e "...
 python -m http.server  # 以模块方式运行标准库的 HTTP 服务器（对照 npx 跑工具）
 ```
 
+> 在 uv 项目里（1.5 节起），统一用 `uv run python hello.py`——它自动使用项目的虚拟环境和依赖，**不需要手动激活环境**（对照 `pnpm exec node hello.js`）。
+
 > **REPL 提示**：3.13 起官方 REPL 全新升级（彩色提示符、多行编辑、F1 帮助、粘贴模式 F3），3.15 的 `python --help` 也带彩色。输入 `exit()` 或 Ctrl+Z 回车退出。REPL 里输入 `_` 代表上一次表达式的结果。
 
-### 1.3 解释器、字节码与 `__pycache__`
+### 1.4 解释器、字节码与 `__pycache__`
 
 Python 是「编译到字节码 + 虚拟机解释执行」的语言：`.py` 源码先被编译成字节码，再由 CPython 虚拟机执行。导入模块时字节码会缓存到 `__pycache__/` 目录（`.pyc` 文件），下次导入更快。
 
@@ -146,92 +195,78 @@ Python 是「编译到字节码 + 虚拟机解释执行」的语言：`.py` 源�
 - 不需要像 TS 那样手动 `tsc` 编译，运行 `python xxx.py` 时自动完成。
 - 3.13 起提供实验性 JIT 编译器，3.15 继续增强（官方 What's New「Upgraded experimental JIT compiler」一节），普通用户无感知。
 
-### 1.4 虚拟环境 venv（每个项目必须做）
+### 1.5 uv 项目工作流（本章核心）
 
-> 官方依据：https://docs.python.org/3/library/venv.html
+> 官方依据：https://docs.astral.sh/uv/guides/projects/
+> 心智对照：`uv init` ≈ pnpm init，`uv add` ≈ pnpm add，`uv run` ≈ pnpm exec，`uv sync` ≈ pnpm install --frozen-lockfile，`uv.lock` ≈ pnpm-lock.yaml。
 
-**为什么需要**：`pip install` 默认把包装进全局解释器目录，所有项目共享——A 项目要 `requests 2.28`、B 项目要 `requests 2.32` 就冲突了。虚拟环境 = 给每个项目复制一套独立的「解释器入口 + 包目录」。
-
-**心智对照**：`venv` ≈ 项目私有的 `node_modules` + 锁定 Node 版本；激活环境 ≈ 让当前终端的 `python`/`pip` 指向这套私有目录。
+**完整工作流**（以下命令中 init/add --frozen/lock/tree/run/build 已在本机 uv 0.14.0 实测）：
 
 ```powershell
-# 进入你的项目目录
-cd my-project
+# 1) 初始化项目：生成 pyproject.toml、main.py、README.md、.python-version
+#    --python 3.13 指定用系统已有的 3.13（内网下载不了 3.15 时的写法；外网可写 3.15）
+uv init demo --python 3.13
+cd demo
 
-# 创建虚拟环境，目录名约定为 .venv（对照 npm init 后生成 node_modules 的地位）
-python -m venv .venv
+# 2) 添加运行时依赖：一条命令自动做四件事——
+#    创建 .venv 虚拟环境 + 写入 pyproject.toml + 生成/更新 uv.lock + 安装进 .venv
+uv add requests
 
-# 激活（PowerShell）：激活后命令行前会出现 (.venv) 前缀
-.venv\Scripts\Activate.ps1
+# 3) 添加开发依赖（写入 [dependency-groups] dev，≈ devDependencies）
+uv add --dev pytest ruff
 
-# 如果 PowerShell 报"禁止运行脚本"，先放开当前用户的执行策略（只需一次）：
-# Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+# 4) 运行：自动确保环境与锁文件一致，然后在项目环境里执行（不用激活！）
+uv run python main.py
+uv run pytest               # 跑项目内安装的 pytest
 
-# 激活（cmd.exe 用这个）：
-# .venv\Scripts\activate.bat
+# 5) 换机器/拉代码后还原环境（按 uv.lock 精确安装，≈ pnpm install --frozen-lockfile）
+uv sync
 
-# 激活（Git Bash 用这个）：
-# source .venv/Scripts/activate
+# 6) 查看依赖树（排查"这个包是谁带进来的"，≈ pnpm why）
+uv tree
 
-# 激活后验证：python 路径应指向项目内的 .venv
-python -c "import sys; print(sys.executable)"
+# 7) 移除依赖（自动更新 pyproject.toml + uv.lock + 环境）
+uv remove requests
 
-# 此时 pip install 只装进 .venv，不污染全局
-python -m pip install requests
+# 8) 升级锁文件中的依赖版本（在 pyproject 声明的范围内取最新）
+uv lock --upgrade
+```
 
-# 退出虚拟环境（任何 shell 通用）
-deactivate
+**本机实测输出示例**（`uv tree`，requests 的完整间接依赖一目了然）：
+
+```text
+demo v0.1.0
+├── requests v2.34.2
+│   ├── certifi v2026.11.20
+│   ├── charset-normalizer v3.5.3
+│   ├── idna v3.22
+│   └── urllib3 v2.8.1
+├── pytest v9.2.0 (group: dev)
+└── ruff (group: dev)
+```
+
+**内网镜像配置**（uv 默认源是 pypi.org，内网直连会超时）：
+
+```powershell
+# PowerShell：设置当前会话的默认源为清华镜像（写进 $PROFILE 可永久生效）
+$env:UV_DEFAULT_INDEX = "https://pypi.tuna.tsinghua.edu.cn/simple"
+
+# cmd.exe：set UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+# Mac/Linux：export UV_DEFAULT_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple
+# 公司有内部 PyPI 代理时，把 URL 换成内部地址即可
 ```
 
 **要点**：
 
-- `.venv/` 加入 `.gitignore`，不提交（和 `node_modules` 一样）。
-- 换终端窗口要重新激活；VS Code 会自动识别 `.venv` 并帮你激活（1.6 节）。
-- 不激活也能用：直接执行 `.venv\Scripts\python.exe xxx.py` 效果相同。
-- 删除虚拟环境 = 直接删 `.venv` 目录，重建即可，无副作用。
-
-### 1.5 pip 与镜像源
-
-> 官方依据：https://pip.pypa.io/en/stable/ 、https://docs.python.org/3/installing/
-
-```powershell
-# 安装包（对照 npm install xxx）
-python -m pip install requests
-
-# 安装指定版本（对照 npm install xxx@2.32.0，注意 Python 用 ==）
-python -m pip install "requests==2.32.3"
-
-# 导出当前环境的依赖清单（对照 package.json 的 dependencies，但这是"快照"）
-python -m pip freeze > requirements.txt
-
-# 按清单安装（对照 npm ci / npm install）
-python -m pip install -r requirements.txt
-
-# 卸载
-python -m pip uninstall requests
-
-# 查看已安装的包
-python -m pip list
-```
-
-> **为什么写 `python -m pip` 而不是直接 `pip`**：`-m pip` 保证用的是「当前这个 python」对应的 pip，多版本/多虚拟环境下不会装错地方。这是官方推荐写法。
-
-**内网/慢网环境配置国内镜像**（你的机器在广联达内网，直连 pypi.org 曾超时，建议配置）：
-
-```powershell
-# 把清华镜像设为全局默认源（写入用户级 pip 配置，一次配置永久生效）
-python -m pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
-
-# 临时用某镜像装一个包（不改全局配置）
-python -m pip install requests -i https://pypi.tuna.tsinghua.edu.cn/simple
-```
-
-> 如果公司内网连国内公网镜像也不通，需要问运维要**企业内部 PyPI 代理地址**（类似 npm 的 verdaccio 私服），把上面的 URL 换成内部地址即可。本手册的通用示例与实战项目**只用标准库，零第三方依赖**，不装包也能全部跑通。
+- `.venv/` 由 uv 自动创建和管理，**加入 `.gitignore`，不提交**（和 node_modules 一样）；`pyproject.toml` 和 `uv.lock` **要提交**。
+- 永远用 `uv run xxx` 代替「激活环境再跑」——uv 每次运行前自动校验环境，不会忘激活、不会装错地方。
+- 删除环境重来：删掉 `.venv` 目录后 `uv sync` 即可完整重建，无副作用。
+- `uv add`/`uv sync` 的实际装包环节在本机被安全策略拦截未能实测（命令语义按官方文档编写）；`uv python install` 的下载源在 GitHub，内网不可用。回家 Mac 上两者均可正常使用。
 
 ### 1.6 VS Code 配置
 
 1. 安装扩展：**Python**（Microsoft 出品，自带 Pylance 语言服务器，提供补全/跳转/类型检查）。
-2. 打开项目文件夹后，`Ctrl+Shift+P` → 输入 `Python: Select Interpreter` → 选择 `.venv` 里的那个解释器。之后 VS Code 的终端会自动激活环境，调试也用它。
+2. 打开项目文件夹后，`Ctrl+Shift+P` → 输入 `Python: Select Interpreter` → 选择 `.venv` 里的那个解释器（uv 创建的也是标准 `.venv`，VS Code 自动识别）。之后 VS Code 的终端会自动激活环境，调试也用它。
 3. 按 F5 调试：首次会让你选 "Python File"，等价于生成如下 `.vscode/launch.json`：
 
 ```jsonc
@@ -264,30 +299,59 @@ python -m pip install requests -i https://pypi.tuna.tsinghua.edu.cn/simple
 }
 ```
 
-### 1.7 uv：现代工具链（了解即可，第 4 章展开）
+### 1.7 底层原理与内网降级：venv + pip
 
-`uv` 是 Rust 写的新一代 Python 包/项目管理器（Astral 出品，和 Ruff 同门），目标是取代 pip + venv + pip-tools 的组合，速度极快。**对照关系：uv ≈ pnpm + nvm + npx 的合体**。
+> 官方依据：https://docs.python.org/3/library/venv.html 、https://pip.pypa.io/en/stable/
+> 定位：uv 帮你自动化掉的底层机制。**懂原理**（排查环境问题必备）+ **降级方案**（内网装不了 uv 时用）。日常开发请回到 1.5 节的 uv 工作流。
+
+**为什么需要虚拟环境**：`pip install` 默认把包装进全局解释器目录，所有项目共享——A 项目要 `requests 2.28`、B 项目要 `requests 2.32` 就冲突了。虚拟环境 = 给每个项目复制一套独立的「解释器入口 + 包目录」。uv 的 `.venv` 就是标准 venv，只是创建/激活/安装全被自动化了。
+
+**手动 venv 全流程**（uv 不可用时的降级路线）：
 
 ```powershell
-# 安装 uv（Windows PowerShell 官方安装脚本；内网不通时见下方说明）
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-
-# 常用命令预览（第 4 章详细讲）
-uv init my-project      # 初始化项目（对照 npm init / pnpm create）
-uv add requests         # 加依赖并自动写入 pyproject.toml + 锁文件（对照 pnpm add）
-uv run python main.py   # 在项目环境里运行，自动确保依赖就绪（对照 pnpm exec）
-uv sync                 # 按锁文件精确还原环境（对照 pnpm install --frozen-lockfile）
+cd my-project                          # 进入项目目录
+python -m venv .venv                   # 创建虚拟环境（uv 内部做的第一件事）
+.venv\Scripts\Activate.ps1             # 激活（PowerShell）；命令行前出现 (.venv) 前缀
+# cmd.exe 用 .venv\Scripts\activate.bat；Git Bash 用 source .venv/Scripts/activate
+# Mac/Linux 用 source .venv/bin/activate
+# PowerShell 报"禁止运行脚本"时先执行（只需一次）：
+# Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
+python -c "import sys; print(sys.executable)"  # 验证：路径应指向项目内 .venv
+python -m pip install requests         # 此时装包只进 .venv，不污染全局
+deactivate                             # 退出虚拟环境
 ```
 
-> **本机现状提示**：你机器上已有 uv 0.1.26（2024 年的早期版本，命令集与新版有差异）。建议升级：`uv self update`；内网受限时可让运维从内部镜像分发，或暂时用本手册的 pip + venv 路线——两条路线本手册都覆盖。
+**pip 基本命令**（对照 npm；uv 的 `uv pip` 子命令完全兼容这些写法）：
+
+```powershell
+python -m pip install requests         # 安装（≈ npm install xxx）
+python -m pip install "requests==2.32.3"  # 指定版本（注意 Python 用 ==）
+python -m pip freeze > requirements.txt   # 导出依赖快照（简易锁文件）
+python -m pip install -r requirements.txt # 按清单还原（≈ npm ci）
+python -m pip uninstall requests       # 卸载
+python -m pip list                     # 查看已安装
+```
+
+> **为什么写 `python -m pip` 而不是直接 `pip`**：`-m pip` 保证用的是「当前这个 python」对应的 pip，多版本/多虚拟环境下不会装错地方。这是官方推荐写法。
+
+**pip 镜像配置**（内网必配）：
+
+```powershell
+# 把清华镜像设为全局默认源（写入用户级 pip 配置，一次配置永久生效）
+python -m pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
+```
+
+> 如果公司内网连国内公网镜像也不通，需要问运维要**企业内部 PyPI 代理地址**（类似 npm 的 verdaccio 私服），把 URL 换成内部地址即可（uv 同样适用）。本手册的通用示例与实战项目**只用标准库，零第三方依赖**，不装包也能全部跑通。
 
 ### 1.8 本章检查清单
 
+- [ ] `uv --version` 能输出版本号（内网用 pip 渠道安装）
 - [ ] `python --version` 能输出版本号
 - [ ] 能运行 `hello.py` 并看到输出
-- [ ] 会创建/激活/退出 `.venv`
-- [ ] 知道 `python -m pip` 与镜像配置
-- [ ] VS Code 选对了项目解释器
+- [ ] 会 `uv init` / `uv add` / `uv run` / `uv sync` 四件套
+- [ ] 知道 `pyproject.toml` + `uv.lock` 要提交、`.venv/` 不提交
+- [ ] 理解 venv 隔离原理，内网会降级到手动 venv + pip + 镜像
+- [ ] VS Code 选对了项目 `.venv` 解释器
 - [ ] `.gitignore` 里写了 `.venv/` 和 `__pycache__/`
 
 ---
@@ -1362,8 +1426,8 @@ python -m profiling.sampling attach 12345 --live
 ---
 ## 第 4 章 工程化
 
-> 官方依据：https://packaging.python.org/ （PyPA 打包用户指南）、https://docs.python.org/3/library/logging.html 、https://docs.python.org/3/library/unittest.html
-> 目标：从「能跑的脚本」升级到「可维护、可协作、可发布的项目」。全程对照你熟悉的 Node 工程体系。
+> 官方依据：https://docs.astral.sh/uv/ （uv 工具链主线）、https://packaging.python.org/ （PyPA 打包用户指南）、https://docs.python.org/3/library/logging.html 、https://docs.python.org/3/library/unittest.html
+> 目标：从「能跑的脚本」升级到「可维护、可协作、可发布的项目」。全程对照你熟悉的 Node 工程体系，工具链以第 1 章的 uv 为主线。
 
 ### 4.1 项目结构：src 布局
 
@@ -1372,7 +1436,7 @@ python -m profiling.sampling attach 12345 --live
 ```text
 my-project/
 ├── pyproject.toml          # 项目唯一配置入口（≈ package.json + 部分工具配置）
-├── uv.lock                 # 依赖锁文件（≈ pnpm-lock.yaml；用 pip 路线则无）
+├── uv.lock                 # 依赖锁文件（≈ pnpm-lock.yaml；uv 自动生成，要提交）
 ├── README.md               # 项目说明
 ├── .gitignore              # 忽略 .venv/ __pycache__/ dist/ 等
 ├── .venv/                  # 虚拟环境（不提交）
@@ -1408,8 +1472,8 @@ TOML 语法速记：`key = "value"`，`[表名]` 分节，`#` 注释。一个真
 ```toml
 # pyproject.toml —— 项目元数据 + 构建 + 工具配置，一个文件全包
 [build-system]                          # 构建系统声明（告诉安装器用什么后端打包）
-requires = ["hatchling"]                # 构建依赖：hatchling 是轻量主流后端（≈ 打包器）
-build-backend = "hatchling.build"       # 构建后端入口
+requires = ["uv_build>=0.14,<0.15"]     # uv init 默认用 uv 自家构建后端（零配置，最快）
+build-backend = "uv_build"              # 构建后端入口；也可换 hatchling（requires=["hatchling"], backend="hatchling.build"）
 
 [project]                               # 项目核心元数据（≈ package.json 主体）
 name = "mypkg"                          # 包名（发布到 PyPI 的名字）
@@ -1421,12 +1485,14 @@ dependencies = [                        # 运行时依赖（≈ dependencies）
     "requests>=2.32",                   # 版本约束写法：>= / == / ~=（兼容版本）
 ]
 
-[project.optional-dependencies]         # 可选依赖组（≈ 无直接对应，类似 peerDeps 场景）
-dev = [                                 # dev 组：开发工具
+[dependency-groups]                     # 依赖组（PEP 735；uv add --dev 写入这里，≈ devDependencies）
+dev = [                                 # dev 组：开发工具，不随包发布
     "pytest>=8.0",                      # 测试框架
     "ruff>=0.8",                        # lint + 格式化
     "mypy>=1.13",                       # 静态类型检查
 ]
+# 降级 pip 路线时改用 [project.optional-dependencies] 的 dev 组（extras），
+# 安装写法：python -m pip install -e ".[dev]"（见 4.3 节）
 
 [project.scripts]                       # 命令行入口（≈ package.json 的 bin 字段！）
 mypkg = "mypkg.cli:main"                # 安装后终端多了 mypkg 命令 → 调 mypkg/cli.py 的 main 函数
@@ -1447,9 +1513,9 @@ python_version = "3.13"                 # 按哪个版本的语义检查
 strict = true                           # 严格模式（推荐新项目直接开）
 ```
 
-### 4.3 依赖管理：两条路线
+### 4.3 依赖管理：uv 主线
 
-**路线 A：uv（推荐，现代一体化）** —— 对照 pnpm
+**日常四件套**（1.5 节已入门，这里补全工程场景）—— 对照 pnpm：
 
 ```powershell
 uv init my-project          # 生成 pyproject.toml 等骨架（≈ pnpm init）
@@ -1460,15 +1526,16 @@ uv sync                     # 按锁文件精确还原环境（≈ pnpm install 
 uv run python -m mypkg      # 在项目环境运行（自动先 sync，≈ pnpm exec）
 uv run pytest               # 跑项目内安装的 pytest
 uv lock --upgrade           # 升级锁文件中的依赖版本
-uv python install 3.15      # 连 Python 解释器本身都能管（≈ nvm install）
+uv tree                     # 依赖树：排查间接依赖来源（≈ pnpm why）
+uv python install 3.15      # 连 Python 解释器本身都能管（≈ nvm install；下载走 GitHub，内网不可用）
 ```
 
-**路线 B：pip + venv（标准库自带，内网兜底）**
+**降级路线：pip + venv**（标准库自带，内网装不了 uv 时兜底；原理见 1.7 节）：
 
 ```powershell
-python -m venv .venv                    # 建环境（1.4 节）
+python -m venv .venv                    # 建环境
 .venv\Scripts\Activate.ps1              # 激活
-python -m pip install -e ".[dev]"       # 可编辑安装本项目+dev 依赖（-e ≈ npm link 的效果）
+python -m pip install -e ".[dev]"       # 可编辑安装本项目+dev extras（-e ≈ npm link 的效果）
 python -m pip freeze > requirements.txt # 导出精确版本快照（简易锁文件）
 python -m pip install -r requirements.txt  # 还原
 ```
@@ -1668,7 +1735,7 @@ python mypkg.pyz             # 任何有 Python 的机器单文件运行，无�
 ### 4.10 工程化检查清单
 
 - [ ] src 布局 + `pyproject.toml` 单一配置入口
-- [ ] 依赖有锁文件（uv.lock 或 requirements.txt）并提交 Git
+- [ ] 依赖有锁文件（uv.lock，降级路线 requirements.txt）并提交 Git
 - [ ] ruff check + format 通过（CI 里跑 `--check`）
 - [ ] mypy/pyright 类型检查通过
 - [ ] 测试可一键运行（pytest 或 unittest discover）
@@ -2157,14 +2224,14 @@ python -m taskman rm 2                  # 删除 2 号
 python -m unittest discover -s tests -v # 跑全部测试
 ```
 
-**方式二：安装成正式命令**（体验 `[project.scripts]` 入口）：
+**方式二：安装成正式命令**（体验 `[project.scripts]` 入口；uv 主线）：
 
 ```powershell
-python -m venv .venv                    # 建虚拟环境
-.venv\Scripts\Activate.ps1              # 激活
-python -m pip install -e .              # 可编辑安装（需要 hatchling，内网受限时用方式一）
-taskman --help                          # 直接有了 taskman 命令！
-taskman add "体验入口命令"               # 数据存 ~/.taskman/tasks.json
+uv sync                                 # uv 自动建 .venv 并按 pyproject 安装本项目（含 taskman 入口命令）
+uv run taskman --help                   # 在项目环境里运行入口命令（不用激活环境）
+uv run taskman add "体验入口命令"        # 数据存 ~/.taskman/tasks.json
+# 降级路线（uv 不可用时）：python -m venv .venv → 激活 → python -m pip install -e .
+# 注意：安装需要构建后端 hatchling（走镜像下载）；内网受限时用方式一，零下载
 ```
 
 **实际运行输出**（编写机 Python 3.13.2 实测）：
@@ -2227,7 +2294,7 @@ OK
 
 ```text
 第 1 周  环境 + 基础语法
-  □ 装好 Python（建议 3.15，本机 3.13 也够学前 4 章）
+  □ 装好 uv + Python（外网 uv python install 3.15；内网用系统 3.13，见第 1 章）
   □ 跑通第 2 章全部示例，每个都改改参数观察输出
   □ 官方教程 3~5 章对照阅读：docs.python.org/3/tutorial/introduction.html
 第 2 周  进阶特性
@@ -2276,15 +2343,15 @@ OK
 | 概念 | Node/JS | Python |
 |---|---|---|
 | 运行时 | node | python（CPython） |
-| 版本管理 | nvm | py install manager / uv python |
-| 包管理 | npm / pnpm | pip / uv |
+| 版本管理 | nvm | uv python（推荐）/ py install manager |
+| 包管理 | npm / pnpm | uv（推荐）/ pip |
 | 项目配置 | package.json | pyproject.toml |
 | 锁文件 | package-lock / pnpm-lock | uv.lock（pip 用 requirements.txt 快照） |
-| 依赖隔离 | node_modules 天然隔离 | venv 虚拟环境（必须手动建） |
+| 依赖隔离 | node_modules 天然隔离 | venv 虚拟环境（uv 自动创建管理） |
 | 运行脚本 | node x.js | python x.py |
 | 跑工具 | npx xxx | uv run xxx / python -m xxx |
 | 入口命令 | bin 字段 | [project.scripts] |
-| 本地链接 | npm link | pip install -e . |
+| 本地链接 | npm link | uv pip install -e . / pip install -e . |
 | 发布 | npm publish | uv publish / twine upload |
 | lint/格式化 | ESLint + Prettier | Ruff（二合一） |
 | 类型 | TypeScript（编译期强制） | 类型提示 + mypy/pyright（静态检查，运行时不强制） |
@@ -2316,23 +2383,23 @@ OK
 | 报错/现象 | 原因 | 解决 |
 |---|---|---|
 | `IndentationError` / `TabError` | 缩进不一致或混用 Tab/空格 | 统一 4 空格；编辑器开"显示空白字符" |
-| `ModuleNotFoundError: No module named 'xxx'` | 包没装 / 装错了环境 | 确认已激活 venv；`python -m pip install xxx`；自己的包检查 PYTHONPATH 或是否 `pip install -e .` |
+| `ModuleNotFoundError: No module named 'xxx'` | 包没装 / 装错了环境 | uv 项目：`uv add xxx` 后用 `uv run` 执行；降级路线：确认已激活 venv 再 `python -m pip install xxx`；自己的包检查是否 `uv sync` / `pip install -e .` |
 | `SyntaxError: invalid syntax` 指向正常代码 | 上一行少了括号/冒号，或用了高于当前版本的语法 | 检查上一行；`python --version` 对照特性最低版本 |
 | `KeyError: 'x'` | dict 取不存在的键 | 用 `d.get("x", 默认值)` |
 | `TypeError: 'tuple' object does not support item assignment` | 改了不可变对象 | 换 list，或重新构造 |
 | 默认参数越用越脏 | 可变默认参数坑（2.8 节） | 默认值用 None + 函数内新建 |
 | Windows 下中文文件乱码 | 旧版 Python 默认 GBK | open 显式 `encoding="utf-8"`（3.15 起默认 UTF-8） |
-| `pip install` 超时 | 内网/公网受限 | 配镜像（1.5 节）或企业内部源 |
+| `pip install` / `uv add` 超时 | 内网/公网受限 | 配镜像（1.5/1.7 节）或企业内部源；uv 用 `UV_DEFAULT_INDEX` |
 | multiprocessing 无限递归启动 | Windows 缺 `if __name__ == "__main__"` 守卫 | 主逻辑必须放守卫内（3.8 节） |
 | subprocess 读子进程输出 `UnicodeDecodeError` | Windows 管道默认 GBK，父进程按 UTF-8 解码 | 子进程 env 设 `PYTHONIOENCODING=utf-8`（5.8 节测试用法） |
 | PowerShell 激活 venv 报"禁止运行脚本" | 执行策略限制 | `Set-ExecutionPolicy RemoteSigned -Scope CurrentUser` |
-| `python` 打开应用商店 | Windows 应用执行别名占位 | 关闭别名或改用 `py`（1.1 节） |
+| `python` 打开应用商店 | Windows 应用执行别名占位 | 关闭别名或改用 `py`（1.2 节） |
 
 ### 6.5 升级到 Python 3.15 的检查清单
 
-1. `py install 3.15`（或独立安装包），`py -3.15 --version` 验证。
-2. 项目 `pyproject.toml` 的 `requires-python` 与 ruff/mypy 的 target 版本同步更新。
-3. 重建虚拟环境：删 `.venv` → `py -3.15 -m venv .venv` → 重装依赖。
+1. `uv python install 3.15`（内网降级：`py install 3.15` 或独立安装包），`uv run python --version` 验证。
+2. 项目 `pyproject.toml` 的 `requires-python` 与 ruff/mypy 的 target 版本同步更新；`uv python pin 3.15`。
+3. 重建虚拟环境：删 `.venv` → `uv sync`（降级路线：`py -3.15 -m venv .venv` → 重装依赖）。
 4. 跑全量测试；关注 DeprecationWarning（`python -W default` 可显示）。
 5. 检查文件 I/O：3.15 默认 UTF-8（PEP 686），若旧代码依赖 Windows GBK 默认行为需显式 `encoding="locale"`。
 6. 第三方 C 扩展（numpy 等）确认已发布 cp315 wheel 再升级生产环境。

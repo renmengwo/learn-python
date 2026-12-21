@@ -3,6 +3,7 @@
   <component name="ProjectModuleManager">
     <modules>
       <module fileurl="file://$PROJECT_DIR$/.idea/learn-python.iml" filepath="$PROJECT_DIR$/.idea/learn-python.iml" />
+      <module fileurl="file://$PROJECT_DIR$/.idea/taskman.iml" filepath="$PROJECT_DIR$/.idea/taskman.iml" />
     </modules>
   </component>
 </project>
